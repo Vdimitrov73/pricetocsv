@@ -51,27 +51,29 @@ The script uses only the Python standard library.
 ## Option D — Build the .exe Yourself
 
 ```bash
-pip install pyinstaller
-pyinstaller --onefile --name PriceToCSV PriceToCSV.py
+pip install "pyinstaller==6.11.1"
+pyinstaller --onefile --console --name PriceToCSV --version-file version.txt PriceToCSV.py
 # Output: dist/PriceToCSV.exe
 ```
 
 Or run `setup.bat` — it verifies your Python install and shows run instructions.
 
 The GitLab CI pipeline (`.gitlab-ci.yml`) automates this on every `vX.Y.Z` tag push.
+MSIX packaging for the Microsoft Store is handled externally, outside this repository.
 
 ---
 
 ## Output Location
 
-| Platform | Path |
-|----------|------|
-| Windows  | `%LOCALAPPDATA%\PriceToCSV\` |
-| Linux    | `~/.local/share/PriceToCSV/`  |
-| macOS    | `~/.local/share/PriceToCSV/`  |
+| How it runs | Output directory |
+|-------------|------------------|
+| `PriceToCSV.exe` (ZIP or MSIX) | `%USERPROFILE%\Documents\PriceToCSV\` |
+| `python PriceToCSV.py` (plain Python) | Directory containing `PriceToCSV.py` |
 
-If a `config.json` exists in the **current working directory**,
-it takes priority over the one in the data directory.
+The data directory is created automatically. The frozen exe keeps `config.json`
+in `%USERPROFILE%\Documents\PriceToCSV\config.json` (seeded from the bundled
+copy on first run) and writes `pricetocsv.log` there too. There is no
+current-working-directory lookup.
 
 ---
 
@@ -89,10 +91,10 @@ Manual import:
 The CSV format (`Symbol, Price, Date MM/DD/YYYY`) is compatible with
 Quicken Home & Business (2007–2013, Windows).
 
-> **EUR / USD exchange rates** are not updated by the price import.
-> Update them manually: **Tools → Currency List** →
-> double-click the currency → enter the rate from the CSV.
-> (This is automated by `ImportPrices.vbs` — see [QUICKEN_SETUP.md](QUICKEN_SETUP.md).)
+> **EUR / USD exchange rates** cannot be imported from PriceToCSV's CSV.
+> Quicken updates them through the external currency feed configured in
+> [QUICKEN_SETUP.md](QUICKEN_SETUP.md) (automated by `ImportPrices.vbs`).
+> To update manually: **Tools → Currency List** → double-click the currency.
 
 ---
 

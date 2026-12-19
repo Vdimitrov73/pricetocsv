@@ -1,15 +1,44 @@
 Option Explicit
 
-Dim wsh, fso, csvDir, latestFile
+Dim wsh, fso, csvDir, latestFile, targetFile, folder, file, newestDate
 Set wsh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
 csvDir     = wsh.ExpandEnvironmentStrings("%USERPROFILE%") & "\Documents\PriceToCSV\"
 latestFile = csvDir & "prices_" & Year(Date) & Right("0" & Month(Date), 2) & Right("0" & Day(Date), 2) & ".csv"
 
+' ── If today's file is missing, offer the newest prices_*.csv ──
 If Not fso.FileExists(latestFile) Then
-	MsgBox "Today's prices file not found:" & vbCrLf & latestFile, vbExclamation + vbSystemModal, "Quicken Update"
-	WScript.Quit
+	targetFile = ""
+	newestDate = Empty
+	If fso.FolderExists(csvDir) Then
+		Set folder = fso.GetFolder(csvDir)
+		For Each file In folder.Files
+			If LCase(Left(file.Name, 7)) = "prices_" And LCase(fso.GetExtensionName(file.Name)) = "csv" Then
+				If IsEmpty(newestDate) Then
+					newestDate = file.DateLastModified
+					targetFile = file.Path
+				ElseIf file.DateLastModified > newestDate Then
+					newestDate = file.DateLastModified
+					targetFile = file.Path
+				End If
+			End If
+		Next
+	End If
+
+	If targetFile = "" Then
+		MsgBox "No price files found in:" & vbCrLf & csvDir & vbCrLf & vbCrLf & _
+		       "Run PriceToCSV --run first.", vbExclamation + vbSystemModal, "Quicken Update"
+		WScript.Quit 1
+	End If
+
+	If MsgBox("Today's prices file not found:" & vbCrLf & latestFile & vbCrLf & vbCrLf & _
+	          "Import the newest available file instead?" & vbCrLf & _
+	          fso.GetFileName(targetFile), _
+	          vbYesNo + vbQuestion + vbSystemModal, "Quicken Update") <> vbYes Then
+		WScript.Quit 1
+	End If
+	latestFile = targetFile
 End If
 
 ' ── Helper: activate window with retries ─────────────────────
@@ -24,7 +53,7 @@ Function ActivateWindow(title, retries)
 		WScript.Sleep 500
 	Next
 	MsgBox "Could not activate: " & title & vbCrLf & "Aborting.", vbCritical + vbSystemModal, "Quicken Update"
-	WScript.Quit
+	WScript.Quit 1
 End Function
 
 ' ── Helper: SendKeys with built-in delay ─────────────────────
@@ -32,6 +61,21 @@ Sub Send(keys, delay)
 	wsh.SendKeys keys
 	WScript.Sleep delay
 End Sub
+
+' ── Helper: escape SendKeys metacharacters ───────────────────
+Function EscapeSendKeys(text)
+	Dim i, ch, out
+	out = ""
+	For i = 1 To Len(text)
+		ch = Mid(text, i, 1)
+		If InStr("{}+^%~()[]", ch) > 0 Then
+			out = out & "{" & ch & "}"
+		Else
+			out = out & ch
+		End If
+	Next
+	EscapeSendKeys = out
+End Function
 
 ' ── Navigate to Portfolio so Import Prices is available ──────
 ActivateWindow "Quicken", 8
@@ -43,8 +87,8 @@ ActivateWindow "Quicken", 8
 Send "%f", 400               ' File menu
 Send "i", 400                ' Import submenu
 Send "i", 800                ' Import Security Prices
-Send latestFile, 800
 ActivateWindow "Import Price", 12
+Send EscapeSendKeys(latestFile), 800
 Send "{TAB}{TAB}", 300
 Send " ", 500
 ActivateWindow "Quicken", 10

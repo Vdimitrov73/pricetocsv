@@ -5,6 +5,54 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- Rotating UTF-8 log file `pricetocsv.log` in the data directory (1 MB max,
+  3 backups), initialized in `main()` before the console is hidden
+- Exit-code contract: `0` success, `1` total failure (no CSV or no Yahoo data
+  for requested symbols), `2` invalid usage (including missing `--config`
+  file, unwritable data directory, non-TTY interactive launch), `3` partial
+  success (CSV written, some symbols failed)
+- `ImportPrices.vbs`: newest-`prices_*.csv` fallback with confirmation prompt
+  and non-zero exit codes on failure
+
+### Changed
+- `save_config()` returns `bool`, keeps a `config.json.bak` backup, and writes
+  atomically (temp file + `fsync()` + `replace()`)
+- `ImportPrices.vbs`: activates the import dialog before typing the path and
+  escapes SendKeys metacharacters
+- `run_download()` de-duplicates symbols, skips fixed-price symbols in both
+  fetch loops, and refuses to write a fixed-only CSV when all requested Yahoo
+  symbols failed
+- Release bundles now include `ImportPrices.vbs`, `QUICKEN_SETUP.md`,
+  `INSTALL.md`, `CHANGELOG.md`, `LICENSE`, and `SHA256SUMS.txt`
+- GitLab release links now point at the Generic Package Registry instead of
+  7-day job artifacts
+- CI pins PyInstaller (`6.11.1`) and `release-cli` (`v0.22.0`), verifies
+  `VERSION` matches the tag, and runs `PriceToCSV.exe --version` after building
+- GitHub Actions workflow split into `build` and `release` jobs with
+  `contents: write` scoped to the release job only
+- Documentation aligned with actual output/config paths, currency-feed behavior,
+  and the exit-code/logging contract
+
+### Fixed
+- Windows redirected console output no longer fails with `UnicodeEncodeError`
+  (streams use `errors="replace"`; printed status messages are ASCII)
+- Yahoo Finance requests now URL-encode symbols
+- `_get_json()` retries HTTP 408, 425, 500 and `TimeoutError`, honors numeric
+  `Retry-After` on HTTP 429 (capped at 30s), and logs retries
+- `fetch_prices()` handles null `meta`/`timestamp`, rejects mismatched
+  timestamp/price arrays, and skips non-numeric or non-finite values
+- Fixed prices that are booleans, non-numeric, non-finite, or `<= 0` are
+  skipped with a warning
+- `load_config()` validates the JSON root is an object, validates
+  `symbol_aliases`, and ignores non-string symbol/alias entries
+- Interactive menu handles EOF/Ctrl+C and non-TTY invocation; comment lines in
+  `PriceToCSV.py` no longer contain literal tabs
+
+---
+
 ## [1.2.7] — 2026-10-06
 
 ### Fixed

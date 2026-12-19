@@ -11,9 +11,17 @@ build/
 # Compiled / packaged
 *.exe
 *.zip
+*.msix
 
 # Output data
 prices_*.csv
+prices_*.tmp
+*.tmp
+*.log
+config.json.bak
+
+# CI release staging
+release_staging/
 
 # Config override (keep the sample)
 my_config.json
