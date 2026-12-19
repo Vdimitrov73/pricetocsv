@@ -12,9 +12,11 @@ Not compatible with Quicken 2014 or later.
 
 1. **`PriceToCSV`** downloads end-of-day prices from Yahoo Finance and writes
    a Quicken-compatible CSV file (`prices_YYYYMMDD.csv`) to
-   `%LOCALAPPDATA%\PriceToCSV\`.
+   `%USERPROFILE%\Documents\PriceToCSV\`.
 2. **`ImportPrices.vbs`** automates Quicken to import the CSV and update
-   currency exchange rates via the built-in One Step Update feature.
+   currency exchange rates via the built-in One Step Update feature. Quicken
+   cannot import currencies from PriceToCSV's CSV — rates come from Quicken's
+   external currency feed (configured below).
 3. A custom **toolbar button** in Quicken launches `ImportPrices.vbs` with one
    click.
 
@@ -65,6 +67,9 @@ CurrencyRateDownload2005=http://redirect.reckon.com.au/reckonaccounts_2013_au/cu
 This points Quicken to a working Reckon Accounts server that provides 150+
 currency exchange rates in a compatible format.
 
+> ⚠️ This Reckon URL uses plaintext HTTP. Spot-check the downloaded exchange
+> rates periodically against another source.
+
 ### c) Register the ImportPrices script
 
 Add this section at the **bottom** of `QUICKEN.INI`:
@@ -106,25 +111,31 @@ PriceToCSV.exe --run
 This creates:
 
 ```
-%LOCALAPPDATA%\PriceToCSV\prices_YYYYMMDD.csv
+%USERPROFILE%\Documents\PriceToCSV\prices_YYYYMMDD.csv
 ```
 
 You can automate this with Windows Task Scheduler to run after market close.
-See the **Scheduling** section in [README.md](README.md).
+See the **Scheduling** section in [README.md](README.md). Check the exit code
+and `pricetocsv.log` in `%USERPROFILE%\Documents\PriceToCSV\` if no fresh CSV
+appears.
 
 ### Then click Import Prices in Quicken
 
 Click the **Import Prices** toolbar button. The script will automatically:
 
-1. Navigate to **Investing → Portfolio** (required for the Import menu to be available)
-2. Import today's security prices from `prices_YYYYMMDD.csv`
-3. Dismiss the "Successfully Imported X prices" confirmation
-4. Open the Currency List (`Ctrl+Q`)
-5. Trigger **Update Rates → One Step Update → Update Now!**
-6. Download 36+ currency exchange rates from the Reckon server
-7. Close all dialogs
+1. Navigate to **Investing → Portfolio** (`Ctrl+U`, required for the Import menu to be available)
+2. Open **File → Import → Import Security Prices** and type the CSV path
+3. Activate the **Import Price** dialog and confirm the import (`Tab`, `Tab`, `Space`)
+4. Dismiss the post-import confirmation (`Enter`)
+5. Open **One Step Update** (`Ctrl+1`) and trigger **Update Now** (`Alt+U`) to
+   download currency rates from the external feed
+6. Wait for the **Summary** dialog and close it (`Enter`)
 
 > The full process takes approximately 20–25 seconds.
+
+If today's `prices_YYYYMMDD.csv` is missing, the script offers to import the
+newest `prices_*.csv` in `%USERPROFILE%\Documents\PriceToCSV\` instead. It
+exits with a non-zero code if you decline or if no CSV exists.
 
 ---
 
@@ -132,10 +143,11 @@ Click the **Import Prices** toolbar button. The script will automatically:
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| "Today's prices file not found" | PriceToCSV not run yet today | Run `PriceToCSV --run` first |
+| "Today's prices file not found" prompt | PriceToCSV not run yet today | Choose Yes to import the newest available CSV, or run `PriceToCSV --run` first |
+| "No price files found" | Neither today's nor any `prices_*.csv` exists, or `PriceToCSV --run` failed | Run `PriceToCSV --run` and check its exit code and `pricetocsv.log` |
 | Import Prices menu item greyed out | Not on Investing tab | Script handles this automatically via `Ctrl+U` |
 | Wrong number of prices imported | Symbol not in `config.json` | Add it via PriceToCSV menu option 3 |
-| Currency update fails | No internet connection | Check connectivity; rates update separately from prices |
+| Currency update fails | No internet connection or external feed unavailable | Check connectivity; rates update separately from prices, from Quicken's external feed |
 | Script clicks wrong thing | Quicken was slow to respond | Increase the relevant `WScript.Sleep` value in `ImportPrices.vbs` |
 
 ---

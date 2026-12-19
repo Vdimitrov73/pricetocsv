@@ -35,12 +35,15 @@ python PriceToCSV.py --config my_config.json --run
 
 ### Testing
 ```bash
-# Run the main application with test config
-python PriceToCSV.py --config test_config.json --run
+# Verify version and CLI help
+python PriceToCSV.py --version
+python PriceToCSV.py --help
 
 # Test symbol conversion logic
 python -c "from PriceToCSV import display_name; print(display_name('VUS.TO', {}))"
 ```
+
+No automated test suite exists; CI builds and publishes releases only.
 
 ### Code Structure
 - **`PriceToCSV.py`**: Main application with CLI interface and Yahoo Finance integration
@@ -69,18 +72,22 @@ python -c "from PriceToCSV import display_name; print(display_name('VUS.TO', {})
 
 ### Configuration
 - **Symbol aliases**: Map forex symbols to display names
-- **Fixed prices**: Set static prices for mutual funds
-- **Search order**: Custom config → current directory → data directory
+- **Fixed prices**: Set static prices for mutual funds (positive finite numbers only)
+- **Search order**: `--config` override → `%USERPROFILE%\Documents\PriceToCSV\config.json` (frozen exe/MSIX, seeded from bundled copy) → `config.json` next to `PriceToCSV.py` (plain Python). No CWD lookup. A missing explicit `--config` path exits with code `2`.
+- **Saving**: `save_config()` returns `bool`, backs up to `config.json.bak`, and writes atomically (temp file + `fsync` + `replace`).
 
 ### Output Format
 - CSV format: `Symbol,Price,Date`
 - Precision: 4 decimal places for prices
 - Date format: `MM/DD/YYYY`
-- Output directory: `%LOCALAPPDATA%\PriceToCSV\` (Windows)
+- Output directory: `%USERPROFILE%\Documents\PriceToCSV\` (frozen exe/MSIX); script directory when run with plain Python
+- Log file: `pricetocsv.log` in the same directory (UTF-8, rotating 1 MB × 3 backups), initialized in `main()` before `_hide_console()`
+- Exit codes: `0` success, `1` total failure (no CSV / no Yahoo data for requested symbols), `2` invalid usage or config/data-dir error, `3` partial success (CSV written, some symbols failed)
 
 ### Windows Integration
-- **MSIX/frozen**: Uses Windows known folder API for data directory
-- **Console visibility**: Auto-hides console for non-interactive mode
+- **MSIX/frozen**: Uses Windows known folder API (`FOLDERID_Documents`) for data directory
+- **Console visibility**: Auto-hides console for non-interactive `--run` mode (frozen exe only)
+- **Console encoding**: `sys.stdout`/`sys.stderr` reconfigured with `errors="replace"`; status messages are ASCII only
 - **Task scheduling**: Recommended for daily downloads at 4:20 PM ET
 
 ### Yahoo Finance API
@@ -94,7 +101,7 @@ python -c "from PriceToCSV import display_name; print(display_name('VUS.TO', {})
 - **Single-file design**: All functionality in one Python script
 - **Standard library only**: No external dependencies for portability
 - **Config-driven**: All user settings in JSON configuration
-- **Cross-platform**: Works on Windows, macOS, Linux (with Python)
+- **Cross-platform (source)**: Plain Python runs on Windows/macOS/Linux; the frozen exe targets Windows and uses `FOLDERID_Documents` for its data directory
 - **Windows-focused**: MSIX support and Task Scheduler integration
 
 ## Testing Strategy
@@ -106,9 +113,9 @@ python -c "from PriceToCSV import display_name; print(display_name('VUS.TO', {})
 
 ## Deployment Notes
 
-- **Standalone executable**: Built with PyInstaller for Windows
-- **Microsoft Store**: Auto-updates and no SmartScreen warnings
-- **ZIP release**: Standalone `.exe` with no Python required
+- **Standalone executable**: Built with PyInstaller (`pyinstaller==6.11.1`) for Windows
+- **Microsoft Store**: Auto-updates and no SmartScreen warnings; MSIX packaging is handled externally, outside this repository (neither CI workflow builds the MSIX)
+- **ZIP release**: Standalone `.exe` with no Python required; bundle includes `ImportPrices.vbs`, `QUICKEN_SETUP.md`, `INSTALL.md`, `CHANGELOG.md`, `LICENSE`, and `SHA256SUMS.txt`
 - **Python version**: Compatible with Python 3.9+
 
 ## Common Issues
@@ -120,18 +127,19 @@ python -c "from PriceToCSV import display_name; print(display_name('VUS.TO', {})
 
 ## Performance Considerations
 
-- **API calls**: One per symbol, cached results for same day
+- **API calls**: One per symbol per run (no response cache; re-runs fetch again)
 - **Memory usage**: Minimal, processes one symbol at a time
-- **File I/O**: Efficient CSV writing with buffering
-- **Network**: Timeouts and retries for robustness
+- **File I/O**: Atomic CSV writes with `flush()` + `fsync()` + `replace()`
+- **Network**: 10s timeout, 3 attempts with 1s/2s backoff, HTTP `Retry-After` honored on 429 (capped at 30s)
 
 ## CI/CD and Releases
-- **GitLab CI** (`.gitlab-ci.yml`): builds EXE and creates GitLab release on `vX.X.X` tags
-- **GitHub Actions** (`build_exe.yml`): mirrors via GitLab push mirror, triggers on same tags
+- **GitLab CI** (`.gitlab-ci.yml`): builds the EXE on `vX.X.X` tags, uploads the zip, `setup.bat`, and `SHA256SUMS.txt` to the Generic Package Registry, and creates a release linking to those permanent URLs
+- **GitHub Actions** (`build_exe.yml`): mirrors via GitLab push mirror, triggers on the same tags; `build` job packages the bundle and `release` job (with `contents: write`) creates the GitHub release
 - **Tagging**: `git tag vX.X.X && git push origin vX.X.X` triggers both pipelines
-- **`version.txt`**: PyInstaller version file, patched automatically by CI from the tag
+- **`version.txt`**: PyInstaller version file, patched automatically by CI from the tag; both pipelines fail if `VERSION` in `PriceToCSV.py` does not match the tag
+- **Pinned tools**: `pyinstaller==6.11.1` in both pipelines; `release-cli:v0.22.0` pinned in GitLab
 
 ## VBScript Integration
-- **`ImportPrices.vbs`**: automates Quicken price and currency import via SendKeys
+- **`ImportPrices.vbs`**: automates Quicken price import via SendKeys and refreshes currency rates through One Step Update (external feed); falls back to the newest `prices_*.csv` with a Yes/No prompt and exits non-zero on failure
 - Requires Quicken 2007–2013, launched via custom Quicken toolbar button
 - Setup instructions in `QUICKEN_SETUP.md`

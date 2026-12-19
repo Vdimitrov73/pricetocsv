@@ -24,10 +24,19 @@ STEP 2 — Use the menu
   PriceToCSV.exe --run
   PriceToCSV.exe --symbols VTI VXUS VUS.TO TLT
   PriceToCSV.exe --history 2025-01-01 2025-01-31
+  PriceToCSV.exe --version
+
+  Exit codes: 0 = success, 1 = total failure, 2 = invalid usage,
+              3 = partial success (CSV written, some symbols failed).
 
 STEP 3 — Find your CSV
 -----------------------
-  Windows  : %LOCALAPPDATA%\PriceToCSV\prices_YYYYMMDD.csv
+  Frozen exe / MSIX:
+    %USERPROFILE%\Documents\PriceToCSV\prices_YYYYMMDD.csv
+  Plain Python:  next to PriceToCSV.py
+
+  Log file: %USERPROFILE%\Documents\PriceToCSV\pricetocsv.log
+            (plain Python: next to PriceToCSV.py)
 
 STEP 4 — Import into Quicken
 -----------------------------
@@ -42,8 +51,10 @@ STEP 4 — Import into Quicken
     CSV format:  Symbol, Price, Date (MM/DD/YYYY)
 
     NOTE: EUR and USD exchange rates in the CSV are NOT imported
-    by Quicken's price import. Update them manually:
-    Tools > Currency List > double-click USD or EUR > enter rate.
+    by Quicken's price import. The automated script updates them
+    from the external Quicken currency feed (see QUICKEN_SETUP.md).
+    Manual fallback: Tools > Currency List > double-click USD or
+    EUR > enter rate.
 
 STEP 5 — Schedule daily downloads (optional)
 ---------------------------------------------
@@ -56,8 +67,11 @@ STEP 5 — Schedule daily downloads (optional)
   3. Action: Start a program
      Program : C:\path\to\PriceToCSV.exe
      Arguments: --run
-     Start in : C:\path\to\   (folder with config.json)
+     Start in : optional (the exe always uses Documents\PriceToCSV)
   4. Click Finish
+
+  A non-zero exit code (1, 2 or 3) is shown as the task's last run
+  result and logged in pricetocsv.log.
 
   MS Store users: PriceToCSV is installed system-wide.
   Use the full path shown in Task Scheduler when browsing

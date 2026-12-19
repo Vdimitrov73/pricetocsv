@@ -6,10 +6,13 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: write          # required to create GitHub Releases
+  contents: read
+
+env:
+  PYINSTALLER_VERSION: "6.11.1"
 
 jobs:
-  build-windows-exe:
+  build:
     runs-on: windows-latest
 
     steps:
@@ -22,7 +25,20 @@ jobs:
           python-version: "3.11"
 
       - name: Install PyInstaller
-        run: pip install pyinstaller
+        run: pip install "pyinstaller==${{ env.PYINSTALLER_VERSION }}"
+
+      - name: Show PyInstaller version
+        run: pip show pyinstaller
+
+      - name: Verify VERSION matches tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $source = (Select-String -Path PriceToCSV.py -Pattern '^VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($source -ne $tag) {
+            Write-Error "VERSION in PriceToCSV.py ($source) does not match tag ($tag)"
+            exit 1
+          }
 
       - name: Patch version.txt
         shell: pwsh
@@ -31,29 +47,68 @@ jobs:
           $parts = $tag.Split(".")
           $v = "$($parts[0]), $($parts[1]), $($parts[2]), 0"
           $vs = "$($parts[0]).$($parts[1]).$($parts[2]).0"
-          (Get-Content version.txt) -replace "\(\d+, \d+, \d+, \d+\)", "($v)" | Set-Content version.txt
-          (Get-Content version.txt) -replace "\d+\.\d+\.\d+\.0", "$vs" | Set-Content version.txt
+          (Get-Content version.txt) -replace "\(\d+, \d+, \d+, \d+\)", "($v)" | Set-Content version.txt -Encoding utf8NoBOM
+          (Get-Content version.txt) -replace "\d+\.\d+\.\d+\.0", "$vs" | Set-Content version.txt -Encoding utf8NoBOM
 
       - name: Build EXE
         run: pyinstaller --onefile --console --name PriceToCSV --version-file version.txt PriceToCSV.py
 
-      - name: Compute SHA256
-        shell: pwsh
-        run: |
-          $hash = (Get-FileHash dist\PriceToCSV.exe -Algorithm SHA256).Hash.ToLower()
-          echo "SHA256=$hash" >> $env:GITHUB_ENV
+      - name: Verify built executable
+        run: dist\PriceToCSV.exe --version
 
       - name: Package release bundle
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path release_staging | Out-Null
-          Copy-Item dist\PriceToCSV.exe  release_staging\
-          Copy-Item config.json          release_staging\
-          Copy-Item README.FIRST.txt     release_staging\
-          Copy-Item README.md            release_staging\
-          Copy-Item setup.bat            release_staging\
           $tag = "${{ github.ref_name }}"
-          Compress-Archive -Path release_staging\* -DestinationPath "release_staging\PriceToCSV_${tag}.zip"
+          New-Item -ItemType Directory -Force -Path release_staging | Out-Null
+          Copy-Item dist\PriceToCSV.exe release_staging\
+          Copy-Item config.json         release_staging\
+          Copy-Item README.FIRST.txt    release_staging\
+          Copy-Item README.md           release_staging\
+          Copy-Item setup.bat           release_staging\
+          Copy-Item ImportPrices.vbs    release_staging\
+          Copy-Item QUICKEN_SETUP.md    release_staging\
+          Copy-Item INSTALL.md          release_staging\
+          Copy-Item CHANGELOG.md        release_staging\
+          Copy-Item LICENSE             release_staging\
+          Compress-Archive -Path release_staging\* -DestinationPath "PriceToCSV_${tag}.zip"
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $zipName = "PriceToCSV_${tag}.zip"
+          $exeHash = (Get-FileHash dist\PriceToCSV.exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path SHA256SUMS.txt -Encoding utf8NoBOM -Value @(
+            "$exeHash  PriceToCSV.exe",
+            "$zipHash  $zipName"
+          )
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: |
+            PriceToCSV_*.zip
+            SHA256SUMS.txt
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # required to create GitHub Releases
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: release
 
       - name: Extract changelog for this tag
         id: changelog
@@ -63,14 +118,14 @@ jobs:
           $ver = $tag.TrimStart("v")
           $content = Get-Content CHANGELOG.md -Raw
           # grab the block between this version header and the next ---
-          if ($content -match "(?s)## \[$ver\][^\n]*\n(.*?)(\n---|\z)") {
-            $notes = $Matches[1].Trim()
-          } else {
-            $notes = "See CHANGELOG.md for details."
+          if ($content -notmatch "(?s)## \[$ver\][^\n]*\n(.*?)(\n---|\z)") {
+            Write-Error "CHANGELOG.md has no section for $ver"
+            exit 1
           }
-          # Append SHA256 to release notes
-          $notes += "`n`n**SHA256:** ${{ env.SHA256 }}"
-          # write to file to avoid multiline env issues
+          $notes = $Matches[1].Trim()
+          $sums = (Get-Content release/SHA256SUMS.txt -Raw).Trim()
+          $fence = '```'
+          $notes += "`n`n**SHA256SUMS.txt**`n" + $fence + "`n" + $sums + "`n" + $fence
           $notes | Out-File -FilePath release_notes.txt -Encoding utf8
 
       - name: Create GitHub Release
@@ -79,7 +134,8 @@ jobs:
           name: "PriceToCSV ${{ github.ref_name }}"
           body_path: release_notes.txt
           files: |
-            release_staging/PriceToCSV_${{ github.ref_name }}.zip
+            release/PriceToCSV_${{ github.ref_name }}.zip
+            release/SHA256SUMS.txt
             setup.bat
           draft: false
           prerelease: false

@@ -73,8 +73,24 @@ PriceToCSV.exe --symbols VTI VXUS VUS.TO TLT          Download today (custom sym
 PriceToCSV.exe --history 2025-01-01 2025-01-31        Historical date range
 PriceToCSV.exe --symbols VTI --history 2026-01-01 2026-03-13
 PriceToCSV.exe --config my_config.json --run          Custom config file
+PriceToCSV.exe --version                              Show version
 PriceToCSV.exe --help                                 Show all options
 ```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success — all requested symbols downloaded (or the interactive menu was closed normally) |
+| `1` | Total failure — no CSV written, or no Yahoo Finance data for any requested symbol |
+| `2` | Invalid usage — bad arguments or `--history` dates, missing `--config` file, unwritable data directory, or interactive menu invoked without a terminal |
+| `3` | Partial success — CSV written, but one or more symbols failed |
+
+### Log file
+
+Each run writes to `%USERPROFILE%\Documents\PriceToCSV\pricetocsv.log`
+(UTF-8, rotated at 1 MB with 3 backups). `PriceToCSV.py` run directly with
+Python logs to `pricetocsv.log` next to the script.
 
 ---
 
@@ -92,7 +108,7 @@ Yahoo Finance Chart API (adjusted close)
    PriceToCSV.exe --run
            │
            ▼
-   %LOCALAPPDATA%\PriceToCSV\prices_YYYYMMDD.csv
+   %USERPROFILE%\Documents\PriceToCSV\prices_YYYYMMDD.csv
            │
            ▼
    Quicken: File → Import → Import Prices
@@ -113,11 +129,14 @@ Recommended scheduled run time: **4:20 PM ET**.
 3. **Action:** Start a program
    - Program/script: `C:\path\to\PriceToCSV.exe`
    - Arguments: `--run`
-   - Start in: `C:\path\to\` *(folder containing `config.json`)*
+   - Start in: *(optional — the exe always uses `%USERPROFILE%\Documents\PriceToCSV\`)*
 4. Click **Finish**
 
-After each run, import the new CSV from `%LOCALAPPDATA%\PriceToCSV\` into Quicken.
+After each run, import the new CSV from `%USERPROFILE%\Documents\PriceToCSV\` into Quicken.
 (or automated via ImportPrices.vbs — see QUICKEN_SETUP.md)
+
+Non-zero exit codes (`1`, `2`, `3`) are recorded by Task Scheduler as the task's
+last run result and are also written to `pricetocsv.log`.
 
 ---
 
@@ -145,9 +164,10 @@ After each run, import the new CSV from `%LOCALAPPDATA%\PriceToCSV\` into Quicke
 | `symbol_aliases` | Override any symbol's output name in the CSV |
 
 Config search order:
-1. Path given by `--config`
-2. `config.json` in the current working directory
-3. `%LOCALAPPDATA%\PriceToCSV\config.json`
+1. Path given by `--config` (if the file does not exist, the run exits with code `2`)
+2. Frozen exe / MSIX: `%USERPROFILE%\Documents\PriceToCSV\config.json`
+   (created from the bundled `config.json` next to the exe on first run)
+3. Plain Python (`python PriceToCSV.py`): `config.json` next to the script
 
 ---
 
@@ -168,7 +188,8 @@ USD,0.729,03/14/2026
 | Today | `prices_20260314.csv` |
 | Historical | `prices_20260101_20260313.csv` |
 
-Output directory: `%LOCALAPPDATA%\PriceToCSV\` (Windows)
+Output directory: `%USERPROFILE%\Documents\PriceToCSV\` (frozen exe / MSIX, created automatically).
+When running `python PriceToCSV.py` directly, files are written next to the script instead.
 
 ---
 
@@ -181,11 +202,11 @@ Manual import:
 1. **File → Import → Security Prices**
 2. Select the CSV file → click **Import**
 
-> **EUR / USD exchange rates:** Quicken's price import does not update currency
-> exchange rates. Update them manually after each import:
-> **Tools → Currency List** → double-click **USD** or **EUR** → enter the
-> rate shown in the script output or CSV.
-> (Automated via `ImportPrices.vbs` — see [QUICKEN_SETUP.md](QUICKEN_SETUP.md).)
+> **EUR / USD exchange rates:** Quicken cannot import currency rates from
+> PriceToCSV's CSV. They are downloaded separately by Quicken's One Step Update
+> from the external currency feed configured in
+> [QUICKEN_SETUP.md](QUICKEN_SETUP.md) (automated by `ImportPrices.vbs`).
+> To update manually, use **Tools → Currency List** → double-click **USD** or **EUR**.
 
 ---
 

@@ -6,37 +6,66 @@ stages:
   - build
   - release
 
+variables:
+  PYINSTALLER_VERSION: "6.11.1"
+
 build-exe:
   stage: build
   tags:
     - saas-windows-medium-amd64
   script:
     - python --version
-    - pip install pyinstaller
-    - '$tag = $env:CI_COMMIT_TAG -replace "^v",""'
-    - '$parts = $tag.Split(".")'
-    - '$v = "$($parts[0]), $($parts[1]), $($parts[2]), 0"'
-    - '$vs = "$($parts[0]).$($parts[1]).$($parts[2]).0"'
-    - '(Get-Content version.txt) -replace "\(\d+, \d+, \d+, \d+\)", "($v)" | Set-Content version.txt'
-    - '(Get-Content version.txt) -replace "\d+\.\d+\.\d+\.0", "$vs" | Set-Content version.txt'
-    - 'pyinstaller --onefile --console --name PriceToCSV --version-file version.txt PriceToCSV.py'
-    - '$hash = (Get-FileHash dist\PriceToCSV.exe -Algorithm SHA256).Hash.ToLower()'
-    - '$version = $env:CI_COMMIT_TAG'
-    - '$zipName = "PriceToCSV_${version}.zip"'
-    - 'Set-Content -Path build.env -Value "SHA256=$hash"'
-    - 'Add-Content -Path build.env -Value "ZIP_NAME=$zipName"'
-    - 'New-Item -ItemType Directory -Path release_staging'
-    - 'Copy-Item dist\PriceToCSV.exe  release_staging\'
-    - 'Copy-Item config.json          release_staging\'
-    - 'Copy-Item README.FIRST.txt     release_staging\'
-    - 'Copy-Item README.md            release_staging\'
-    - 'Copy-Item setup.bat            release_staging\'
-    - 'Compress-Archive -Path release_staging\* -DestinationPath $zipName'
+    - pip install "pyinstaller==$env:PYINSTALLER_VERSION"
+    - pip show pyinstaller
+    - |
+      $tag = $env:CI_COMMIT_TAG -replace "^v",""
+      $source = (Select-String -Path PriceToCSV.py -Pattern '^VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+      if ($source -ne $tag) {
+        Write-Error "VERSION in PriceToCSV.py ($source) does not match tag ($tag)"
+        exit 1
+      }
+      $parts = $tag.Split(".")
+      $v  = "$($parts[0]), $($parts[1]), $($parts[2]), 0"
+      $vs = "$($parts[0]).$($parts[1]).$($parts[2]).0"
+      (Get-Content version.txt) -replace "\(\d+, \d+, \d+, \d+\)", "($v)" | Set-Content version.txt -Encoding utf8NoBOM
+      (Get-Content version.txt) -replace "\d+\.\d+\.\d+\.0", "$vs" | Set-Content version.txt -Encoding utf8NoBOM
+    - pyinstaller --onefile --console --name PriceToCSV --version-file version.txt PriceToCSV.py
+    - dist\PriceToCSV.exe --version
+    - |
+      $version = $env:CI_COMMIT_TAG
+      $zipName = "PriceToCSV_${version}.zip"
+      New-Item -ItemType Directory -Force -Path release_staging | Out-Null
+      Copy-Item dist\PriceToCSV.exe release_staging\
+      Copy-Item config.json         release_staging\
+      Copy-Item README.FIRST.txt    release_staging\
+      Copy-Item README.md           release_staging\
+      Copy-Item setup.bat           release_staging\
+      Copy-Item ImportPrices.vbs    release_staging\
+      Copy-Item QUICKEN_SETUP.md    release_staging\
+      Copy-Item INSTALL.md          release_staging\
+      Copy-Item CHANGELOG.md        release_staging\
+      Copy-Item LICENSE             release_staging\
+      Compress-Archive -Path release_staging\* -DestinationPath $zipName
+      $exeHash = (Get-FileHash dist\PriceToCSV.exe -Algorithm SHA256).Hash.ToLower()
+      $zipHash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLower()
+      Set-Content -Path SHA256SUMS.txt -Encoding utf8NoBOM -Value @(
+        "$exeHash  PriceToCSV.exe",
+        "$zipHash  $zipName"
+      )
+      Set-Content -Path build.env -Value "SHA256=$exeHash" -Encoding utf8
+      Add-Content -Path build.env -Value "ZIP_NAME=$zipName"
+    - |
+      $zipName = "PriceToCSV_$env:CI_COMMIT_TAG.zip"
+      $uploadBase = "$env:CI_API_V4_URL/projects/$env:CI_PROJECT_ID/packages/generic/pricetocsv/$env:CI_COMMIT_TAG"
+      foreach ($name in @($zipName, "setup.bat", "SHA256SUMS.txt")) {
+        curl.exe --fail --silent --show-error --request PUT --header "JOB-TOKEN: $env:CI_JOB_TOKEN" --upload-file $name "$uploadBase/$name"
+      }
   artifacts:
     paths:
       - dist/PriceToCSV.exe
       - "PriceToCSV_*.zip"
       - setup.bat
+      - SHA256SUMS.txt
     reports:
       dotenv: build.env
     expire_in: 1 week
@@ -44,7 +73,7 @@ build-exe:
 
 release:
   stage: release
-  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  image: registry.gitlab.com/gitlab-org/release-cli:v0.22.0
   needs:
     - job: build-exe
       artifacts: true
@@ -61,18 +90,22 @@ release:
       ### Download
       - **PriceToCSV_$CI_COMMIT_TAG.zip** - Windows standalone bundle (no Python required)
       - **setup.bat** - Python users: download this + the source ZIP, run setup.bat
+      - **SHA256SUMS.txt** - SHA-256 checksums for the exe and zip
 
       Getting started (no Python): unzip anywhere, read README.FIRST.txt, run PriceToCSV.exe.
       Getting started (Python): download source ZIP + setup.bat, extract, double-click setup.bat.
 
       SmartScreen warning: click More info then Run anyway.
 
-      SHA256: $SHA256
+      SHA256 (PriceToCSV.exe): $SHA256
     assets:
       links:
         - name: "PriceToCSV_$CI_COMMIT_TAG.zip"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/PriceToCSV_$CI_COMMIT_TAG.zip?job=build-exe"
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/pricetocsv/$CI_COMMIT_TAG/PriceToCSV_$CI_COMMIT_TAG.zip"
           link_type: package
         - name: "setup.bat"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/setup.bat?job=build-exe"
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/pricetocsv/$CI_COMMIT_TAG/setup.bat"
+          link_type: other
+        - name: "SHA256SUMS.txt"
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/pricetocsv/$CI_COMMIT_TAG/SHA256SUMS.txt"
           link_type: other
