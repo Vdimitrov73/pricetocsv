@@ -1,5 +1,5 @@
 """
-PriceToCSV v1.2.7
+PriceToCSV v1.2.8
 Download end-of-day adjusted close prices from Yahoo Finance.
 Produces Quicken-compatible CSV:  Symbol, Price, Date
 Standard library only — no external dependencies.
@@ -23,7 +23,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION   = "1.2.7"
+VERSION   = "1.2.8"
 APP_NAME  = "PriceToCSV"
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 LOG_NAME  = "pricetocsv.log"

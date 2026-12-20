@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [1.2.8] — 2026-12-19
 
 ### Added
 - Rotating UTF-8 log file `pricetocsv.log` in the data directory (1 MB max,
